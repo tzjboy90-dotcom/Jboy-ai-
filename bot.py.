@@ -1,1 +1,133 @@
 
+
+import os
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    Application, CommandHandler, CallbackQueryHandler,
+    MessageHandler, ContextTypes, filters
+)
+
+TOKEN = os.getenv("BOT_TOKEN")
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+
+PAYMENT_NUMBER = "56528579"
+PRICE = "1000"
+
+MOVIES = {
+    "movie1": {
+        "name": "Movie 1",
+        "file_id": "WEKA_TELEGRAM_FILE_ID_HAPA"
+    }
+}
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("🎬 Angalia Movies", callback_data="movies")],
+        [InlineKeyboardButton("📞 Msaada", callback_data="help")]
+    ]
+    await update.message.reply_text(
+        "Karibu JBOY MOVIE STORE TZ 🎬",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "movies":
+        keyboard = [
+            [InlineKeyboardButton("Movie 1", callback_data="movie1")]
+        ]
+        await query.edit_message_text(
+            "Chagua movie unayotaka:",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+    elif query.data == "movie1":
+        context.user_data["movie"] = "movie1"
+        await query.edit_message_text(
+            f"Movie: {MOVIES['movie1']['name']}\n"
+            f"Bei: TSh {PRICE}\n\n"
+            f"Lipa kupitia M-Pesa au mtandao mwingine:\n"
+            f"Namba: {PAYMENT_NUMBER}\n\n"
+            "Baada ya kulipa, tuma picha ya risiti hapa."
+        )
+
+    elif query.data == "help":
+        await query.edit_message_text("Wasiliana na msimamizi wa JBOY MOVIE STORE TZ.")
+
+async def payment_proof(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    movie = context.user_data.get("movie")
+
+    if not movie:
+        await update.message.reply_text("Chagua movie kwanza kwa kutumia /start")
+        return
+
+    user = update.effective_user
+
+    await context.bot.send_message(
+        ADMIN_ID,
+        f"UTHIBITISHO WA MALIPO\n"
+        f"Mteja: {user.full_name}\n"
+        f"ID: {user.id}\n"
+        f"Movie: {MOVIES[movie]['name']}",
+        reply_markup=InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("Kubali", callback_data=f"approve_{user.id}"),
+                InlineKeyboardButton("Kataa", callback_data=f"reject_{user.id}")
+            ]
+        ])
+    )
+
+    if update.message.photo:
+        await context.bot.send_photo(
+            ADMIN_ID,
+            update.message.photo[-1].file_id
+        )
+
+    await update.message.reply_text(
+        "Risiti imepokelewa. Subiri uthibitisho wa malipo."
+    )
+
+async def approval(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    action, user_id = query.data.split("_")
+    user_id = int(user_id)
+
+    if action == "approve":
+        movie = MOVIES["movie1"]["file_id"]
+
+        if movie.startswith("WEKA_"):
+            await query.edit_message_text(
+                "Weka Telegram file_id ya movie kwanza."
+            )
+            return
+
+        await context.bot.send_video(
+            user_id,
+            video=movie,
+            caption="Malipo yamethibitishwa. Asante kwa kununua JBOY MOVIE STORE TZ!"
+        )
+        await query.edit_message_text("Malipo yamekubaliwa.")
+
+    else:
+        await context.bot.send_message(user_id, "Malipo hayajathibitishwa. Wasiliana nasi.")
+        await query.edit_message_text("Malipo yamekataliwa.")
+
+def main():
+    app = Application.builder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CallbackQueryHandler(approval, pattern="^(approve|reject)_"))
+    app.add_handler(CallbackQueryHandler(buttons))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.TEXT, payment_proof))
+
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
